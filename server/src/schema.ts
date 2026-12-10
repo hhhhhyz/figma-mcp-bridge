@@ -985,6 +985,23 @@ export const toolInputSchemas = {
       .describe(
         "When true, adds a `prototype` field with the reactions on this node and its descendants (the scan get_prototype_connections returns). Not available in FigJam."
       ),
+    depth: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "How many levels below the requested node to include (0 = the node only). Omit for no depth limit. Cut-off nodes carry `childrenTruncated` with the omitted child count."
+      ),
+    maxNodes: z
+      .number()
+      .int()
+      .min(1)
+      .max(10000)
+      .optional()
+      .describe(
+        "Node budget for the returned subtree (default 300). Nodes past the budget are dropped and the boundary is marked with `childrenTruncated`; the root gets `nodesTruncated: true`. Raise it when reading a large container on purpose."
+      ),
     fileKey: fileKeyField,
   }),
 

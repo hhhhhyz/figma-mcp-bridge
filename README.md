@@ -70,7 +70,7 @@ If you want to know more about how it works, read the [How it works](#how-it-wor
 | `list_files`                   | List all connected Figma files (supports multi-file workflows)                                           |
 | `get_document`                 | Get the current Figma page document tree                                                                 |
 | `get_selection`                | Get the currently selected nodes in Figma                                                                |
-| `get_node`                     | Get a specific Figma node by ID (colon format, e.g. `4029:12345`)                                        |
+| `get_node`                     | Get a Figma node by ID (`4029:12345`); `depth`/`maxNodes` (default 300) clip big subtrees                |
 | `get_prototype_connections`    | Read prototype interactions on a node and its descendants                                                |
 | `trace_prototype_flow`         | Trace prototype navigation between screens                                                               |
 | `set_reactions`                | Replace the prototype interactions on a node (e.g. on-click navigation)                                  |

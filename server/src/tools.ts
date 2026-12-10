@@ -55,6 +55,8 @@ import { Follower } from "./follower.js";
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const IMAGE_FETCH_TIMEOUT_MS = 15_000;
 const MAX_IMAGE_REDIRECTS = 5;
+// get_node serializes the whole subtree; without a budget a single section can exceed client limits.
+const GET_NODE_DEFAULT_MAX_NODES = 300;
 
 type ToolResult = {
   content: Array<{ type: "text"; text: string }>;
@@ -169,10 +171,17 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "get_node",
-    "Get a specific Figma/FigJam node by ID. Accepts top-level IDs like '4029:12345' and instance-child IDs like 'I12740:17806;12740:17793'. Never use hyphens. Pass includePrototype: true to also get the prototype interactions on the node and its descendants. When multiple files are connected, specify fileKey.",
+    "Get a specific Figma/FigJam node by ID. Accepts top-level IDs like '4029:12345' and instance-child IDs like 'I12740:17806;12740:17793'. Never use hyphens. Pass includePrototype: true to also get the prototype interactions on the node and its descendants. Returns at most maxNodes nodes (default 300) and honours depth; clipped branches carry childrenTruncated. For large containers prefer get_layout_tree. When multiple files are connected, specify fileKey.",
     toolInputSchemas.get_node.shape,
-    async ({ nodeId, fileKey, ...params }): Promise<ToolResult> => {
-      return renderResponse(() => node.sendWithParams("get_node", [nodeId], params, fileKey));
+    async ({ nodeId, fileKey, depth, maxNodes, ...params }): Promise<ToolResult> => {
+      return renderResponse(async () => {
+        const resp = await node.sendWithParams("get_node", [nodeId], params, fileKey);
+        if (resp.error) return resp;
+        return {
+          ...resp,
+          data: trimNodeTree(resp.data, depth, maxNodes ?? GET_NODE_DEFAULT_MAX_NODES),
+        };
+      });
     }
   );
 
@@ -947,6 +956,47 @@ export async function executeSaveScreenshots(
     hasErrors: failed > 0,
     results,
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Clips a serialized node tree to a depth and a node budget. Clipped branches keep their own
+ * fields and gain `childrenTruncated` (original child count); the root gains `nodesTruncated`.
+ * @param data - Serialized node returned by the plugin.
+ * @param depth - Levels below the root to keep, or undefined for no limit.
+ * @param maxNodes - Maximum number of nodes in the result, root included.
+ * @returns The clipped tree, or `data` unchanged when it is not a node object.
+ */
+function trimNodeTree(data: unknown, depth: number | undefined, maxNodes: number): unknown {
+  if (!isRecord(data)) return data;
+  let remaining = maxNodes - 1;
+  let truncated = false;
+
+  const walk = (current: Record<string, unknown>, level: number): Record<string, unknown> => {
+    const children = current.children;
+    if (!Array.isArray(children) || children.length === 0) return current;
+    const { children: _omit, ...rest } = current;
+    if (depth !== undefined && level >= depth) {
+      truncated = true;
+      return { ...rest, childrenTruncated: children.length };
+    }
+    const kept: unknown[] = [];
+    for (const child of children) {
+      if (remaining <= 0) {
+        truncated = true;
+        return { ...rest, children: kept, childrenTruncated: children.length };
+      }
+      remaining -= 1;
+      kept.push(isRecord(child) ? walk(child, level + 1) : child);
+    }
+    return { ...rest, children: kept };
+  };
+
+  const result = walk(data, 0);
+  return truncated ? { ...result, nodesTruncated: true } : result;
 }
 
 /**
